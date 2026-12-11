@@ -1,0 +1,32 @@
+[
+  {
+    "q": "notebook",
+    "category": "Electronics",
+    "minPrice": 0,
+    "maxPrice": 10000
+  },
+  {
+    "q": "smartphone",
+    "category": "Computers",
+    "minPrice": 0,
+    "maxPrice": 10000
+  },
+  {
+    "q": "headphone",
+    "category": "Smartphones",
+    "minPrice": 0,
+    "maxPrice": 10000
+  },
+  {
+    "q": "keyboard",
+    "category": "Gaming",
+    "minPrice": 0,
+    "maxPrice": 10000
+  },
+  {
+    "q": "monitor",
+    "category": "Books",
+    "minPrice": 0,
+    "maxPrice": 10000
+  }
+]

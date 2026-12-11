@@ -73,3 +73,75 @@ npm test
 ```
 
 Os testes usam Jest e Supertest e executam localmente sem serviços externos.
+
+## Testes de performance com k6
+
+Os cenários ficam em `performance/k6/` e exercitam o cadastro de clientes, a listagem e busca de produtos e uma rota protegida. A API precisa estar iniciada com `npm start` em outro terminal; instale o k6 seguindo as instruções oficiais para seu sistema operacional.
+
+### Executar os modelos de carga
+
+Na raiz do projeto:
+
+```bash
+k6 run performance/k6/closed-model.js
+k6 run performance/k6/open-model.js
+```
+
+O modelo fechado usa `ramping-vus`: por padrão, sobe de 0 para 5 VUs em 15 segundos, mantém a carga por 30 segundos e reduz até 0 em 15 segundos. O modelo aberto usa `constant-arrival-rate`: inicia 2 iterações por segundo por 30 segundos, independentemente do tempo de resposta. Cada iteração representa um fluxo de negócio com quatro requests e três pausas de think time; portanto, `RATE` mede fluxos iniciados por segundo, não requests individuais.
+
+Os principais parâmetros podem ser definidos com `--env NOME=valor`:
+
+| Variável | Padrão | Uso |
+|---|---:|---|
+| `BASE_URL` | `http://localhost:3000` | URL base da API |
+| `API_USER_EMAIL` | `admin@ecommerce.local` | Usuário usado no `setup()` |
+| `API_USER_PASSWORD` | `123456` | Senha usada no `setup()` |
+| `THINK_TIME` | `1` | Pausa em segundos entre ações do fluxo |
+| `TARGET_VUS` | `5` | VUs-alvo do modelo fechado |
+| `RAMP_UP`, `HOLD`, `RAMP_DOWN` | `15s`, `30s`, `15s` | Durações dos estágios do modelo fechado |
+| `RATE` | `2` | Iterações iniciadas por segundo no modelo aberto |
+| `DURATION` | `30s` | Duração do modelo aberto |
+| `PREALLOCATED_VUS`, `MAX_VUS` | `10`, `30` | VUs pré-alocados e limite do modelo aberto |
+
+Exemplos com parâmetros personalizados:
+
+```bash
+k6 run --env TARGET_VUS=10 --env RAMP_UP=20s --env HOLD=60s --env RAMP_DOWN=20s performance/k6/closed-model.js
+k6 run --env RATE=5 --env DURATION=60s --env THINK_TIME=0.5 performance/k6/open-model.js
+```
+
+### Conceitos do desafio aplicados
+
+| Conceito | Aplicação |
+|---|---|
+| Ramp-up e ramp-down | `closed-model.js` declara os estágios `RAMP_UP`, `HOLD` e `RAMP_DOWN` no executor `ramping-vus`. |
+| Think time | `lib/flow.js` chama `sleep(THINK_TIME)` entre as ações; o valor pode ser configurado pelo ambiente. |
+| Checks | Os scripts verificam status, conteúdo da resposta, cadastro criado, email gerado e acesso autenticado usando `check()`. |
+| Thresholds | Os dois cenários definem limites para falhas HTTP, p95 de duração, sucesso de cadastros e duração do fluxo. |
+| Dados únicos para cadastro | Cada iteração gera um email com timestamp, VU, número da iteração e sufixo aleatório antes de chamar `POST /auth/register`. |
+| Reaproveitamento de resposta | `setup()` autentica uma vez; o JWT retornado é repassado aos VUs e reutilizado no cabeçalho Bearer de `GET /auth/me`. |
+| Variáveis de ambiente | URL, credenciais, think time e parâmetros de carga são lidos de `__ENV`; exemplos de configuração estão acima. |
+| Massa externa e SharedArray | `data/search-cases.json` contém casos de busca e é carregado uma vez com `SharedArray` em `lib/flow.js`. |
+| `setup()` | Ambos os scripts exportam `setup()`, que obtém o token antes do início das iterações. |
+| Métricas customizadas | `created_users` (Counter), `registration_success_rate` (Rate) e `business_flow_duration` (Trend) são definidas em `lib/flow.js`. |
+| Modelo fechado | `closed-model.js` controla a quantidade de VUs simultâneos usando `ramping-vus`. |
+| Modelo aberto | `open-model.js` agenda iterações por taxa usando `constant-arrival-rate`. |
+| Modularização | Configurações de carga ficam em arquivos separados; autenticação, dados compartilhados e fluxo de negócio são reutilizados de `lib/flow.js`. |
+
+### Gerar o dashboard HTML
+
+Com a API em execução, o comando abaixo executa o modelo fechado e exporta um dashboard HTML autocontido para `performance/results/k6-dashboard.html`. A pasta já contém o dashboard da execução entregue com este projeto.
+
+O dashboard entregue registra uma execução local do modelo fechado com 2 VUs, ramp-up de 5 segundos, permanência de 20 segundos, ramp-down de 5 segundos e think time de 0,1 segundo. É uma execução demonstrativa para o trabalho, não um ensaio de capacidade em produção.
+
+PowerShell:
+
+```powershell
+$env:K6_WEB_DASHBOARD = "true"
+$env:K6_WEB_DASHBOARD_EXPORT = "performance/results/k6-dashboard.html"
+$env:K6_WEB_DASHBOARD_OPEN = "false"
+k6 run performance/k6/closed-model.js
+Remove-Item Env:K6_WEB_DASHBOARD, Env:K6_WEB_DASHBOARD_EXPORT, Env:K6_WEB_DASHBOARD_OPEN
+```
+
+Para exportar um dashboard do modelo aberto, substitua o arquivo do script por `performance/k6/open-model.js`. Uma execução com threshold reprovado ainda gera o relatório; verifique os resultados do k6 e as condições da API ao interpretar o dashboard.
